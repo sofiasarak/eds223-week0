@@ -1,0 +1,161 @@
+# Week 0, Data Wrangling Review
+
+## Setup
+
+```{r}
+#| eval: false
+# ^ you don't want package installation in your quarto doc!!
+
+# installing necessary packages
+
+packages <- c("here", "janitor", "tidyverse", "sf", "terra", "tmap", "spData", "spDataLarge", "geodata", "kableExtra", "viridisLite")
+installed_packages <- packages %in% rownames(installed.packages())
+
+if (any(installed_packages == FALSE)) {
+  install.packages(packages[!installed_packages])
+}
+```
+
+```{r}
+# loading the packages
+
+library(here)
+library(janitor)
+library(tidyverse)
+library(sf)
+library(kableExtra)
+```
+
+ 
+## Loading in Data
+
+```{r}
+# loading in data
+
+gdw_df <- read_csv(here("data", "gdw.csv")) %>% 
+  clean_names() # convert variable name to lower snake case
+
+```
+
+
+## Data Exploration
+
+```{r}
+# showing first 10 rows
+head(gdw_df, 10)
+
+# last 10 rows
+tail(gdw_df, 10)
+```
+```{r}
+# making a kable of top 10
+
+top10 <- head(gdw_df, 10)
+kable(top10)
+```
+```{r}
+# kable of last 10
+
+last10 <- tail(gdw_df, 10)
+kable(last10)
+```
+
+
+```{r}
+# finding number of rows and columns in the dataset
+
+print(nrow(gdw_df))
+print(ncol(gdw_df))
+```
+
+```{r}
+# printing column names of dataset
+
+colnames(gdw_df)
+```
+
+## Index, Summarize, Subset Data
+
+```{r}
+# as a vector (as in, using double brackets to just pull out the values)
+country_vec <- gdw_df[["country"]] 
+
+
+# as a df, because creating a separate df selecting ONLY for country name
+country_df <- select(gdw_df, "country") 
+# can also do gdw_df[, "country] to make df
+```
+
+```{r}
+# using group_by and summarize to find the number of dams by dam type
+
+gdw_df %>% 
+  group_by(dam_type) %>% 
+  summarize(count = n())
+```
+```{r}
+# subset that only contains entries for dam type "dam"
+
+subdam <- filter(gdw_df, dam_type == "Dam")
+```
+
+```{r}
+# setting -99 as na
+
+gdw_df$year_dam <- replace(gdw_df$year_dam, gdw_df$year_dam < 0, NA)
+
+# ordering by ascending order of installation year
+
+gdw_df <- arrange(gdw_df, year_dam)
+```
+
+
+## Data Visualization
+
+```{r}
+# replacing -99 values as NA to not mess with average calculation
+gdw_df$dam_hgt_m <- replace(gdw_df$dam_hgt_m, gdw_df$dam_hgt_m < 0, NA)
+
+# bar graph of average height of dam/barrier in meters by country
+
+library(ggplot2)
+
+avg_height <- gdw_df %>% 
+  group_by(country) %>% 
+  summarize(avg = mean(dam_hgt_m))
+
+ggplot(avg_height, aes(x = country, y = avg)) + geom_col() + 
+  theme(axis.text.x = element_text(angle = 45, hjust = 1)) + 
+  labs(title = "Average Height of Dam/Barriers By Country", x = "Country", y = "Average Height (m)")
+```
+```{r}
+# if I wasn't going to save my group_by %>% summarize and was instead piping it into ggplot(), I would have to pipe it into ungroup() first
+```
+
+```{r}
+# Make a scatterplot of height of dam/barrier versus representative maximum storage capacity of reservoir in million cubic meters (cap_mcm)
+
+
+```
+
+## Looking Ahead
+### Spatial Data
+
+```{r}
+head(gdw_df$shape, n = 3) # contains vectors!
+
+class(gdw_df$shape) # class "character"
+
+# how do we tell R that this is spatial data?
+
+# needs to be spatially-enabled to be a spatial object
+
+gdw_st <- st_read(here("data", "gdw.gdb")) |>
+  clean_names() # Convert variable names to lower snake case 
+
+# read_sf() also works instead of st_read()! 
+# these functions load in the entire data frame from the csv, and will also have an additional spatial object
+```
+
+
+
