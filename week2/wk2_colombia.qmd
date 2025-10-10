@@ -1,0 +1,155 @@
+---
+title: "Week 2 Discussion: Colombia Biodiversity"
+author: "Sofia Sarak"
+format: html
+editor: visual
+---
+
+# 1. Get Started
+
+```{r}
+# loading necessary libraries
+library(tidyverse)
+library(sf)
+library(tmap)
+library(here)
+```
+
+```{r}
+# loading in raw data
+ecoregions <- st_read(here('week2/data/Colombia/Colombia.shp'))
+roads <- st_read(here('week2/data/RDLINE_colombia/RDLINE_colombia.shp'))
+aves <- read_csv(here('week2/data/dataves.csv')) # make sure to read in .csv's as .csv's!
+```
+
+Converting the aves column to an sf object
+```{r}
+# renaming columns to be long, lat
+aves <- aves %>% 
+  rename(long = decimal_longitude, lat = decimal_latitude)
+```
+
+```{r}
+# converting to an sf object
+aves <- st_as_sf(aves, coords = c("long", "lat"), crs = 4326) # set CRS to what is specified in the metadata (NOT mtaching the other objects)
+```
+
+The code above adds a "geometry" column to the aves data frame.
+
+# 2. View Class and Geometry Type
+
+```{r}
+# checking the class of all vector objects
+class(ecoregions)
+class(roads)
+class(aves)
+
+# returns that all of the objects are both "sf" and "data.frame" objects
+# aves is also a "tbl_df" and "tbl"
+```
+
+```{r}
+# checking geometry type
+st_geometry_type(ecoregions)[1] # returns multipolygon object
+st_geometry_type(roads)[1] # returns linestring object
+st_geometry_type(aves)[1] # returns point object
+
+# the st_geometry_type() functions also always returns all of the 18 possible levels, for fun
+
+# using unique() might be a better option to view the unique geometry type
+unique(st_geometry_type(ecoregions))
+```
+
+# 3. Select a macro ecoregion of interest
+
+```{r}
+# viewing all of the possible ecoregions
+unique(ecoregions$N1_MacroBi)
+```
+
+```{r}
+# using filter() to select a specific macroregion
+andean <- ecoregions %>% 
+  filter(N1_MacroBi == "Andean")
+```
+
+```{r}
+# confirming that filtering worked
+unique(andean$N1_MacroBi) # only value in the macro ecoregion column is "Andean"
+
+nrow(ecoregions)
+nrow(andean) # the number of rows did go down!
+```
+
+Plotting
+```{r}
+# using tmap to plot the Andean ecoregion as polygons, since the data type is multipolygon
+tm_shape(andean) +
+  tm_polygons()
+```
+
+# 4. Play with coordinate reference system (CRS)
+
+```{r}
+st_crs(aves) 
+
+# returns "EPSG:4326", or WGS 84
+```
+### Removing an object's CRS in order to "disable" its spatial fatures
+
+A brute force to accomplish the task above is to use `st_crs <- NA`, but that is not the right way!
+
+One method, using dplyr
+```{r}
+# extracting the longitude and latitude of the aves data frame
+aves_df_st_coords <- aves %>% 
+  dplyr::mutate(lon = st_coordinates(.)[,1],     # (.) allows us to access "aves" (what we're piping this into) 
+                lat = st_coordinates(.)[,2]) %>% # [,1] accesses the first object in the geometry column
+  st_drop_geometry() # you have saved the long and lat as NON-GEOM columns, so you can drop the geometry object
+
+# the function st_coordinates() always knows to access the geometry column in a data frame,
+# and is able to access the different components (long, lat) within it
+```
+
+Another method, using purrr
+```{r}
+#| eval: false
+aves_df_purrr <- aves |>
+  # Extract lat & long from geometry column
+  mutate(lon = unlist(purrr::map(aves$geometry, 1)), # longitude = first component (x)
+         lat = unlist(purrr::map(aves$geometry, 2))) |> # latitude = second component (y)
+  st_drop_geometry() # Remove geometry column now that it's redundant
+
+# unlist() function separates the list within the geometry column
+# purrr:map() indexes to the geometry column, and is able to access each individual component of the "unlist" object 
+```
+
+Converting aves back to a spatial object (for practice!)
+```{r}
+aves <- aves %>% 
+  st_as_sf(coords = c("lon", "lat"), crs = 4326)
+```
+
+# 5. Make a map (copied directly from assignment answers)
+
+```{r}
+# Boolen check if CRS match between 2 datasets
+st_crs(col) == st_crs(roads)
+```
+
+```{r}
+# Transform bird observation dataset into same CRS as other Colombia dataset
+aves <- st_transform(aves, crs = st_crs(ecoregions))
+```
+
+Takes forever to render :-)
+```{r}
+tm_shape(ecoregions) +
+  tm_polygons() +
+  tm_shape(roads) +
+  tm_lines() +
+  tm_shape(aves) +
+  tm_dots() +
+  tm_title("Colombia ecoregions, roads,\nand bird observations")
+```
+

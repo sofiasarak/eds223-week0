@@ -1,0 +1,72 @@
+---
+title: "Week 1 Discussion"
+author: "Sofia Sarak"
+format: html
+editor: visual
+---
+
+```{r}
+# loading necessary packages
+
+library(here)
+library(tidyverse)
+library(sf)
+library(stars)
+library(tmap)
+
+```
+
+```{r}
+# loading in data
+
+ei_points <- st_read(here("week1", "data", "easter-island", "ei_points.gpkg")) |> 
+  filter(type == "volcano")
+ei_elev <- read_stars(here("week1", "data", "easter-island", "ei_elev.tif"))
+ei_borders <- st_read(here("week1", "data", "easter-island", "ei_border.gpkg"))
+ei_roads <- st_read(here("week1", "data", "easter-island", "ei_roads.gpkg"))
+```
+
+### Single object map with `tmap`
+
+```{r}
+tm_shape(ei_borders) +
+  tm_borders()
+```
+
+### Multi-object map with `tmap`
+
+```{r}
+tmap_mode("plot")
+```
+
+```{r}
+tm_shape(ei_borders) +
+  tm_borders(lwd = 3) +
+tm_shape(ei_elev) +
+  tm_raster(col.scale = tm_scale(values = c("forestgreen", "lightgreen")),
+            col.legend = tm_legend("Elevation")) +
+tm_shape(ei_roads) +
+  tm_lines(col = "darkgreen") +
+tm_shape(ei_points) +
+  tm_symbols(shape = 24, size = 0.5,  fill = "brown4", col = "brown") +
+            #  size.legend = tm_legend("Size")) + # tried to add a legend but didn't work
+  tm_text("name", size = 0.6, ymod = 1.25) +
+tm_layout(bg.color = "lightblue") +
+tm_title(text = "Rapa Nui (Isla de Pascua), Chile") +
+tm_compass() +
+tm_scale_bar()
+```
+
+### Creating interactive map
+
+```{r}
+# Entering view mode
+tmap_mode("view")
+```
+
+### Making map in ggplot2
+
+```{r}
+ggplot() +
+  geom_sf(data = ei_borders) 
+```
