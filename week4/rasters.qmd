@@ -1,0 +1,141 @@
+---
+title: "Week 4 Discussion"
+author: "Sofia Sarak"
+format: html
+editor: visual
+---
+
+
+Loading libraries
+```{r}
+library(tidyverse)
+library(spData)
+library(spDataLarge)
+library(sf)
+library(stars)
+library(terra)
+```
+Loading in data
+```{r}
+dem <- terra::rast(system.file("raster/dem.tif", package = "spDataLarge"))
+landsat <- terra::rast(system.file("raster/landsat.tif", package = "spDataLarge"))
+srtm <- terra::rast(system.file("raster/srtm.tif", package = "spDataLarge"))
+```
+
+## 2. Explore elevation at Mt. Mongón, Perú
+```{r}
+# boxplot of elevation at Mt.Mongon, Peru
+boxplot(dem, ylab = "Elevation", 
+        main = "Elevation of Mt.Mongón, Perú", 
+        col = "cornflowerblue")
+```
+
+```{r}
+# histogram of elevation
+hist(dem, xlab = "Elevation", 
+     main = "Elevation of Mt.Mongón, Perú", 
+     col = "forestgreen")
+```
+Reclassifying dem
+```{r}
+# making reclassification matrix
+rcl <- matrix(c(0, 300, 1,
+                300, 500, 2, 
+                500, 1500, 3),
+              ncol = 3, byrow = TRUE )
+
+# classify dem into bins created in rcl
+reclass_dem <- classify(dem, rcl = rcl)
+
+# setting the bin values as factors, so we can find their means
+values(reclass_dem) <- as.factor(values(reclass_dem))
+
+# can also names of categories
+# Assign labels to the numerical categories
+levels(reclass_dem) <- tibble::tibble(id = 1:3, 
+                                  cats = c("low", "medium", "high"))
+
+# finding mean of three classes
+elevation_mean <- zonal(dem, reclass_dem, fun = "mean")
+elevation_mean
+```
+
+## 3. Explore NDVI and NDWI at Zion National Park
+
+```{r}
+# scaling
+scale_factor <- 0.0000275
+offset <-	-0.2
+
+scale <- function(x){
+  (x*scale_factor) + offset
+}
+
+# using app() function to apply my scaling function to the entire raster
+landsat_scaled <- terra::app(landsat, fun = scale)
+```
+
+```{r}
+# define NDVI
+ndvi_fun <- function(nir, red){
+  (nir - red)/(nir + red)
+}
+
+# define NDWI
+ndwi_fun <- function(nir, green){
+  (green - nir)/(green + nir)
+}
+
+## layers:
+# landsat 2 - green
+# landsat 3 - red
+# landsat 4 - nir
+
+ndvi <- lapp(landsat[[c(4,3)]], fun = ndvi_fun)
+ndwi <- lapp(landsat[[c(4, 2)]], fun = ndwi_fun)
+```
+
+```{r}
+# plotting separately
+
+plot(ndwi,
+     main = "Zion National Park NDWI")
+
+plot(ndvi,
+     main = "Zion National Park NDVI")
+```
+
+```{r}
+# plotting together
+# have to stack rasters because cannot arrange plots together
+combine <- c(ndvi, ndwi) 
+
+plot(combine, main = c("NDVI", "NDWI")) # Plot
+```
+
+```{r}
+# Calculate correlation between raster layers 
+terra::layerCor(combine, fun = cor)
+```
+
+## 4. Change resolution of elevation at Zion National Park
+
+```{r}
+plot(srtm)
+```
+
+```{r}
+rast_template <- terra::rast(terra::ext(srtm), res = 0.01) # Create empty template
+
+srtm_resampl1 <- terra::resample(srtm, y = rast_template, method = "bilinear")
+srtm_resampl2 <- terra::resample(srtm, y = rast_template, method = "near")
+srtm_resampl3 <- terra::resample(srtm, y = rast_template, method = "cubic")
+srtm_resampl4 <- terra::resample(srtm, y = rast_template, method = "cubicspline")
+srtm_resampl5 <- terra::resample(srtm, y = rast_template, method = "lanczos")
+
+srtm_resampl_all <- c(srtm_resampl1, srtm_resampl2, srtm_resampl3, srtm_resampl4, srtm_resampl5)
+labs <- c("Bilinear", "Near", "Cubic", "Cubic Spline", "Lanczos")
+
+plot(srtm_resampl_all, main = labs)
+```
+
