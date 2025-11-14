@@ -3,3 +3,144 @@ title: "wildlife_falsecolors"
 format: html
 ---
 
+---
+title: "wildlife_falsecolors"
+format: html
+---
+
+```{r}
+library(tidyverse)
+library(sf)
+library(terra)
+library(tmap)
+library(tmaptools)
+library(here)
+```
+
+## 1. Setup
+
+```{r}
+# Set directory for folder
+pre_fire_dir <- here::here("week6", "data", "LC80340322016189-SC20170128091153")
+
+# Create a list of all images that have the extension .tif and contain the word band
+pre_fire_bands <- list.files(pre_fire_dir,
+                             pattern = glob2rx("*band*.tif$"),
+                             full.names = TRUE)
+# Create a raster stack
+pre_fire_rast <- rast(pre_fire_bands)
+
+# Read mask raster
+pre_mask <- rast(here::here("week6", "data", "LC80340322016189-SC20170128091153", "LC80340322016189LGN00_cfmask_crop.tif"))
+```
+
+```{r}
+# Set directory for folder
+post_fire_dir <- here::here("week6", "data", "LC80340322016205-SC20170127160728")
+
+# Create a list of all images that have the extension .tif and contain the word band
+post_fire_bands <- list.files(post_fire_dir,
+                             pattern = glob2rx("*band*.tif$"),
+                             full.names = TRUE)
+# Create a raster stack
+post_fire_rast <- rast(post_fire_bands)
+
+# Read mask raster
+post_mask <- rast(here::here("week6", "data", "LC80340322016205-SC20170127160728", "LC80340322016205LGN00_cfmask_crop.tif"))
+```
+
+```{r}
+nbr_fun <- function(nir, swir2){
+    (nir - swir2)/(nir + swir2)
+}
+```
+
+## 2. Rename and mask bands
+
+Rename the bands of the pre_fire and post_fire rasters using names()
+
+```{r}
+# Rename bands
+bands <- c("Aerosol", "Blue", "Green", "Red", "NIR", "SWIR1", "SWIR2")
+names(pre_fire_rast) <- bands
+names(post_fire_rast) <- bands
+```
+
+Mask out clouds and shadows of the pre_mask rasters (i.e., set mask \> 0 to NA)
+
+```{r}
+# set all the values that are = 1 (mask exists) equal to NA
+pre_mask[pre_mask > 0] <- NA
+
+# subset raster based on mask
+# mask function will ommit where there is an NA value
+pre_fire_rast <- mask(pre_fire_rast, mask = pre_mask)
+
+# view raster
+plot(pre_fire_rast)
+```
+
+Mask out clouds and shadows of the post_mask rasters (i.e., set mask \> 0 to NA)
+
+```{r}
+# set all the values that are = 1 (mask exists) equal to NA
+post_mask[post_mask > 0] <- NA
+
+# subset raster based on mask
+# mask function will ommit where there is an NA value
+post_fire_rast <- mask(post_fire_rast, mask = post_mask)
+
+# view raster
+plot(post_fire_rast)
+```
+
+## 3. Plot true and false color composites
+
+```{r}
+plotRGB(pre_fire_rast, r = 4, g = 3, b = 2, stretch = "lin", colNA = "black")
+```
+
+```{r}
+plotRGB(post_fire_rast, r = 4, g = 3, b = 2, stretch = "lin", colNA = "black")
+```
+
+```{r}
+plotRGB(pre_fire_rast, r = 7, g = 5, b = 3, stretch = "lin", colNA = "black")
+```
+
+```{r}
+plotRGB(post_fire_rast, r = 7, g = 5, b = 3, stretch = "lin", colNA = "black")
+```
+
+## 4. Calculate the normalized burn ratio (NBR)
+
+```{r}
+pre_nbr_rast <- lapp(pre_fire_rast[[c(5,7)]], fun = nbr_fun)
+
+plot(pre_nbr_rast, main = "Cold Spring Pre-Fire NBR", colNA = "white")
+
+post_nbr_rast <- lapp(post_fire_rast[[c(5,7)]], fun = nbr_fun)
+
+plot(post_nbr_rast, main = "Cold Spring Pre-Fire NBR", colNA = "white")
+```
+
+## 6. Calculate and plot difference NBR
+
+```{r}
+diff_nbr <- pre_nbr_rast - post_nbr_rast
+
+plot(diff_nbr)
+```
+
+How to decide whether to do a linear or histogram stretch
+
+```{r}
+# View histogram for each band
+hist(pre_fire_rast,
+     maxpixels = ncell(pre_fire_rast),
+     col = "orange")
+```
+
+These histograms give the density of v values for the different layers. based on this, we can choose to stretch the scale to emphasize certain areas/values of reflectance. Linear takes your max and min values and stretches the colors scale across those, while the "hist" option streches it based on density of values.
+
+Example: if you have two distinct things that have similar reflectance values, you can stretch them to make them VERY DIFFERENT on the color scale, for visual purposes.

@@ -1,0 +1,258 @@
+---
+title: "Function-making with rasters"
+format: html
+editor: visual
+---
+
+
+```{r}
+#| message: false
+library(tidyverse)
+library(sf)
+library(terra)
+library(tmap)
+library(patchwork)
+```
+
+## Load data
+
+```{r}
+#| message: false
+magpie <- read_csv(here::here("week7", "data", "magpie_obvs.csv"))
+tule_elk <- read_csv(here::here("week7", "data", "tule_elk_obvs.csv"))
+
+bioclim_dir <- here::here("week7", "data", "climate", "wc2.1_2.5m")
+bioclim <- list.files(bioclim_dir, pattern = glob2rx("*.tif$"), full.names = TRUE)
+bioclim_sort <- bioclim[
+  # Sort filepaths based on numeric suffix
+  order(
+    # Extract numeric suffix of filenames and convert to numeric
+    as.numeric(gsub(".*_(\\d+)\\.tif$", "\\1", bioclim))
+    )
+  ]
+bioclim_rast <- rast(bioclim_sort)
+```
+
+
+## Name raster layers
+```{r}
+variables <- c("annualMeanTemp", "meanDiurnalRange", "isothermality", "tempSeasonality", "maxTempWarmMonth", "maxTempColdMonth", "tempAnnualRange", "meanTempWetQ", "meanTempDryQ", "meanTempWarmQ", "meanTempColdQ", "annualPrecip", "precipWetMonth", "precipDryMonth", "precipSeasonality", "precipWetQ", "precipDryQ", "precipWarmQ", "precipColdQ")
+names(bioclim_rast) <- variables
+```
+
+## Find geographic extent of species occurence and crop raster
+```{r}
+magpie_sf <- magpie %>% 
+  drop_na(longitude, latitude) %>% 
+  st_as_sf(coords = c("longitude", "latitude"),  # have to specify the coordinates that are geometries
+           crs = 4326)
+
+magpie_bbox <- st_bbox(magpie_sf) # returns the bounding box of magpie data frame
+```
+
+```{r}
+bioclim_crop <- crop(bioclim_rast, magpie_bbox) #crop bioclim df using magpie bbox
+```
+
+## Extract points from species occurence 
+
+`terra::extract` extracts cell values at point locations:
+- argument 1: what you want to extract from
+- argument 2: indicating where to extract values of x
+```{r}
+# extract points from raster for all species occurrences 
+bioclim_magpie <- extract(bioclim_crop, magpie_sf)
+```
+
+## Create background values and extract points
+
+background values: randomly sampled points where magpies did NOT occur
+```{r}
+# Generate random sample points from raster
+random_pts <- spatSample(bioclim_crop[["annualMeanTemp"]],
+                         na.rm = TRUE, # Random sample non-NA cells
+                         size = (nrow(magpie) * 2), # Sample size
+                         as.points = TRUE) |> # Return SpatVector
+  st_as_sf()
+
+# Extract points from raster for background values
+bioClim_random_pts_tibble <- as_tibble(terra::extract(bioclim_crop, random_pts))
+bioClim_random_pts <- terra::extract(bioclim_crop, random_pts)
+```
+
+## Plot species climate niche
+
+```{r}
+map_1 <- tm_shape(bioclim_crop[["annualPrecip"]]) + # double brackets 
+  tm_raster(col.scale = tm_scale_continuous(values = "Blues"), 
+            col.legend = tm_legend(title = "Annual precipitation")) +
+  tm_shape(magpie_sf) +
+  tm_dots(fill = "#3a5a40", size = 0.15) +
+  tm_layout(legend.position = tm_pos_in("center", "bottom"),
+            legend.orientation = "landscape",
+            legend.bg.color = "white")
+
+map_2 <- tm_shape(bioclim_crop[["annualMeanTemp"]]) +
+  tm_raster(col.scale = tm_scale_continuous(values = "-RdYlBu"), 
+            col.legend = tm_legend(title = "Annual mean temperature")) +
+  tm_shape(magpie_sf) +
+  tm_dots(fill = "#3a5a40", size = 0.15) +
+  tm_layout(legend.position = tm_pos_in("center", "bottom"),
+            legend.orientation = "landscape",
+            legend.bg.color = "white")
+
+tmap_arrange(map_1, map_2)
+```
+
+```{r}
+plot_1 <- ggplot(data = bioclim_magpie, aes(x = annualPrecip, y = annualMeanTemp)) +
+  geom_point(shape = 16, color = "#3a5a40") +
+  labs(x = "Annual precipitation",
+       y = "Annual mean temperature", 
+       title = "Species climate niche") +
+  theme_bw()
+
+plot_2 <- ggplot(data = bioClim_random_pts, aes(x = annualPrecip, y = annualMeanTemp)) +
+  geom_point(shape = 16) +
+  labs(x = "Annual precipitation",
+       y = element_blank(), 
+       title = "Background climate") +
+  theme_bw()
+
+plot_1 + plot_2
+```
+
+## Generalizable workflow
+
+```{r}
+
+climate_envelope <- function(species_data, bioclim_raster){
+  species_sf <- species_data %>% 
+  drop_na(longitude, latitude) %>% 
+  st_as_sf(coords = c("longitude", "latitude"),  # have to specify the coordinates that are geometries
+           crs = 4326)
+
+species_bbox <- st_bbox(species_sf) # returns the bounding box of magpie data frame
+
+# cropping bioclim df to 
+bioclim_crop <- crop(bioclim_raster, species_bbox)
+
+# extracting points of bioclim that are at species occurrences 
+bioclim_species <- extract(bioclim_crop, species_sf)
+
+# creating random points variable
+random_pts <- spatSample(bioclim_crop[["annualMeanTemp"]],
+                         na.rm = TRUE, # Random sample non-NA cells
+                         size = (nrow(species_data) * 2), # Sample size
+                         as.points = TRUE) |> # Return SpatVector
+  st_as_sf()
+
+# Extract points from raster for background values
+bioClim_random_pts_tibble <- as_tibble(terra::extract(bioclim_crop, random_pts))
+
+# mapping
+map_1 <- tm_shape(bioclim_crop[["annualPrecip"]]) + # double brackets 
+  tm_raster(col.scale = tm_scale_continuous(values = "Blues"), 
+            col.legend = tm_legend(title = "Annual precipitation")) +
+  tm_shape(species_sf) +
+  tm_dots(fill = "#3a5a40", size = 0.15) +
+  tm_layout(legend.position = tm_pos_in("center", "bottom"),
+            legend.orientation = "landscape",
+            legend.bg.color = "white")
+
+map_2 <- tm_shape(bioclim_crop[["annualMeanTemp"]]) +
+  tm_raster(col.scale = tm_scale_continuous(values = "-RdYlBu"), 
+            col.legend = tm_legend(title = "Annual mean temperature")) +
+  tm_shape(species_sf) +
+  tm_dots(fill = "#3a5a40", size = 0.15) +
+  tm_layout(legend.position = tm_pos_in("center", "bottom"),
+            legend.orientation = "landscape",
+            legend.bg.color = "white")
+
+
+plot_1 <- ggplot(data = bioclim_species, aes(x = annualPrecip, y = annualMeanTemp)) +
+  geom_point(shape = 16, color = "#3a5a40") +
+  labs(x = "Annual precipitation",
+       y = "Annual mean temperature", 
+       title = "Species climate niche") +
+  theme_bw()
+
+plot_2 <- ggplot(data = bioClim_random_pts, aes(x = annualPrecip, y = annualMeanTemp)) +
+  geom_point(shape = 16) +
+  labs(x = "Annual precipitation",
+       y = element_blank(), 
+       title = "Background climate") +
+  theme_bw()
+
+plot_1 + plot_2
+}
+
+```
+
+```{r}
+climate_envelope(tule_elk, bioclim_rast)
+```
+
+From answer key:
+```{r}
+climate_envelope <- function(clim_rast, clim_var1, clim_var2, occurences, species_name){
+  
+  species_name_lower <- species_name |> 
+    str_to_lower() |> 
+    str_replace_all(" ", "_")
+  
+  occurences_sf <- occurences |> 
+    rename(long = longitude,
+           lat = latitude) |> 
+    drop_na(long) |> 
+    st_as_sf(coords = c("long", "lat"), crs = 4326)
+  
+  occurences_bbox <- st_bbox(occurences_sf)
+  
+  clim_crop <- crop(clim_rast, occurences_bbox)
+  
+  clim_pts <- as_tibble(extract(clim_crop, occurences_sf))
+  
+  random_pts <- spatSample(clim_rast[[clim_var1]],
+                           na.rm = TRUE,
+                           size = (nrow(occurences) * 2),
+                           as.points = TRUE) |>
+    st_as_sf()
+
+  clim_random_pts <- as_tibble(terra::extract(clim_crop, random_pts))
+  
+  map_1 <- tm_shape(clim_crop[[clim_var1]]) +
+    tm_raster(col.scale = tm_scale_continuous(values = "Blues")) +
+    tm_shape(occurences_sf) +
+    tm_dots(fill = "#3a5a40", size = 0.15) +
+    tm_layout(legend.position = tm_pos_in("center", "bottom"),
+              legend.orientation = "landscape",
+              legend.bg.color = "white")
+
+  map_2 <- tm_shape(clim_crop[[clim_var2]]) +
+    tm_raster(col.scale = tm_scale_continuous(values = "-RdYlBu")) +
+    tm_shape(occurences_sf) +
+    tm_dots(fill = "#3a5a40", size = 0.15) +
+    tm_layout(legend.position = tm_pos_in("center", "bottom"),
+              legend.orientation = "landscape",
+              legend.bg.color = "white")
+  
+  plot_1 <- ggplot(data = clim_pts, aes_string(x = clim_var1, y = clim_var2)) +
+    geom_point(shape = 16, color = "#3a5a40") +
+    labs(title = paste("Species climate niche of", str_to_sentence(species_name))) +
+    theme_bw()
+  
+  plot_2 <- ggplot(data = clim_random_pts, aes_string(x = clim_var1, y = clim_var2)) +
+    geom_point(shape = 16) +
+    labs(y = element_blank(), 
+         title = paste("Background climate of", str_to_sentence(species_name))) +
+    theme_bw()
+  
+  assign(paste0(species_name_lower, "_map_1"), map_1, envir = .GlobalEnv)
+  assign(paste0(species_name_lower, "_map_2"), map_2, envir = .GlobalEnv)
+  assign(paste0(species_name_lower, "_plot_1"), plot_1, envir = .GlobalEnv)
+  assign(paste0(species_name_lower, "_plot_2"), plot_2, envir = .GlobalEnv)
+  
+}
+```
+
